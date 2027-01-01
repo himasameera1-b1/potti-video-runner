@@ -1,0 +1,91 @@
+name: POTTI Free Video Song (Multi-Scene Lip-Sync)
+
+on:
+  repository_dispatch:
+    types: [potti_video_song]
+  workflow_dispatch:
+    inputs:
+      job_id:
+        required: true
+        default: 'song_manual'
+      max_seconds:
+        required: false
+        default: '20'
+      scenes:
+        required: false
+        default: '4'
+
+permissions:
+  contents: write
+
+jobs:
+  video_song:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - name: Install CPU PyTorch + open-source dependencies
+        run: |
+          pip install --no-cache-dir torch==2.2.2 --index-url https://download.pytorch.org/whl/cpu
+          pip install --no-cache-dir "numpy<2" opencv-python-headless==4.8.1.78 "librosa==0.9.2" soundfile tqdm scipy
+
+      - name: Fetch open-source Wav2Lip + pretrained weights
+        run: |
+          git clone --depth 1 https://github.com/Rudrabha/Wav2Lip.git wav2lip_src
+          mkdir -p checkpoints temp outputs input wav2lip_src/face_detection/detection/sfd fonts
+          curl -L --retry 3 -o checkpoints/wav2lip_gan.pth \
+            https://huggingface.co/camenduru/Wav2Lip/resolve/main/checkpoints/wav2lip_gan.pth
+          curl -L --retry 3 -o wav2lip_src/face_detection/detection/sfd/s3fd.pth \
+            https://huggingface.co/camenduru/Wav2Lip/resolve/main/checkpoints/s3fd-619a316812.pth
+          curl -L --retry 3 -o fonts/NotoSansDevanagari.ttf \
+            "https://github.com/google/fonts/raw/main/ofl/notosansdevanagari/NotoSansDevanagari%5Bwght%5D.ttf"
+
+      - name: Prepare scenes, audio segments and lyrics
+        env:
+          JOB_ID: ${{ github.event.client_payload.job_id || github.event.inputs.job_id }}
+          MAX_SECONDS: ${{ github.event.client_payload.max_seconds || github.event.inputs.max_seconds }}
+          SCENES: ${{ github.event.client_payload.scenes || github.event.inputs.scenes }}
+        run: |
+          python scripts/prepare_song.py
+
+      - name: Lip-sync each scene to its audio segment (Wav2Lip, free CPU)
+        env:
+          JOB_ID: ${{ github.event.client_payload.job_id || github.event.inputs.job_id }}
+          SCENES: ${{ github.event.client_payload.scenes || github.event.inputs.scenes }}
+        run: |
+          for i in $(seq 0 $((SCENES-1))); do
+            echo "Lip-syncing scene $i of $SCENES"
+            (cd wav2lip_src && python inference.py \
+              --checkpoint_path ../checkpoints/wav2lip_gan.pth \
+              --face ../input/scene_${i}.png \
+              --audio ../input/seg_${i}.wav \
+              --outfile ../outputs/${JOB_ID}_scene_${i}.mp4 \
+              --resize_factor 2 --nosmooth --fps 25 --wav2lip_batch_size 64)
+          done
+
+      - name: Assemble video song (camera motion + transitions + animated lyrics + audio)
+        env:
+          JOB_ID: ${{ github.event.client_payload.job_id || github.event.inputs.job_id }}
+          MAX_SECONDS: ${{ github.event.client_payload.max_seconds || github.event.inputs.max_seconds }}
+          SCENES: ${{ github.event.client_payload.scenes || github.event.inputs.scenes }}
+        run: |
+          python scripts/assemble_song.py
+
+      - name: Save video song back to POTTI
+        env:
+          JOB_ID: ${{ github.event.client_payload.job_id || github.event.inputs.job_id }}
+        run: |
+          rm -rf "inputs/${JOB_ID}"
+          git config user.name "POTTI Bot"
+          git config user.email "potti@local"
+          git add -A outputs inputs
+          git commit -m "POTTI video song ${JOB_ID}" || true
+          git push
