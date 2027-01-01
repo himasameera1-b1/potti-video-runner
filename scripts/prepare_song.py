@@ -41,11 +41,28 @@ p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration"
                     "-of", "default=nw=1:nk=1", "input/audio.wav"],
                    capture_output=True, text=True)
 dur = float(p.stdout.strip() or max_seconds)
-seg = dur / scenes
+
+# Optional reference-video cut pacing: snap scene boundaries to nearest detected cuts
+cuts = []
+try:
+    raw = json.load(open(f"{in_dir}/cuts.json", encoding="utf-8"))
+    if isinstance(raw, list):
+        cuts = sorted(float(x) for x in raw if 0.4 < float(x) < dur - 0.4)
+except Exception:
+    cuts = []
+bounds = [0.0]
+for i in range(1, scenes):
+    target = dur * i / scenes
+    nearest = min(cuts, key=lambda c: abs(c - target)) if cuts else None
+    chosen = nearest if nearest is not None and nearest > bounds[-1] + 0.5 and nearest < dur - (scenes - i) * 0.5 else target
+    bounds.append(round(chosen, 3))
+bounds.append(round(dur, 3))
+segs = [round(bounds[i + 1] - bounds[i], 3) for i in range(scenes)]
+json.dump({"bounds": bounds, "durations": segs}, open("input/segments.json", "w"))
 for i in range(scenes):
     subprocess.run([
-        "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{i*seg:.3f}",
-        "-t", f"{seg:.3f}", "-i", "input/audio.wav",
+        "ffmpeg", "-y", "-loglevel", "error", "-ss", f"{bounds[i]:.3f}",
+        "-t", f"{max(0.2, segs[i]):.3f}", "-i", "input/audio.wav",
         "-ar", "16000", "-ac", "1", f"input/seg_{i}.wav"
     ], check=True)
 
