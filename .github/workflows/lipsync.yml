@@ -44,7 +44,8 @@ jobs:
 
       - name: Prepare POTTI inputs
         env:
-          PAYLOAD: ${{ toJSON(github.event.client_payload) }}
+          JOB_ID: ${{ github.event.client_payload.job_id || github.event.inputs.job_id }}
+          MAX_SECONDS: ${{ github.event.client_payload.max_seconds || github.event.inputs.max_seconds }}
         run: |
           python scripts/prepare_input.py
 
@@ -60,8 +61,9 @@ jobs:
 
       - name: Save result back to POTTI
         run: |
+          rm -rf "inputs/${JOB_ID}"
           git config user.name "POTTI Bot"
           git config user.email "potti@local"
-          git add outputs
+          git add -A outputs inputs
           git commit -m "POTTI lip-sync ${JOB_ID}" || true
           git push
