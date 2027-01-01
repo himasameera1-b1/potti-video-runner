@@ -28,6 +28,9 @@ jobs:
         with:
           python-version: '3.10'
 
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
       - name: Install CPU PyTorch + open-source lip-sync dependencies
         run: |
           pip install --no-cache-dir torch==2.2.2 --index-url https://download.pytorch.org/whl/cpu
