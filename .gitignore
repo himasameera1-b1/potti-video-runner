@@ -1,0 +1,5 @@
+wav2lip_src/
+checkpoints/
+temp/
+input/
+__pycache__/
