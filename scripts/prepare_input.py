@@ -1,47 +1,30 @@
 #!/usr/bin/env python3
-"""Decode POTTI repository_dispatch payload into Wav2Lip input files."""
-import base64
-import json
+"""Prepare Wav2Lip input files from POTTI's GitHub repo inputs/<job_id>/ directory."""
 import os
 import subprocess
 import sys
 
-payload_raw = os.environ.get("PAYLOAD", "") or "{}"
-payload = json.loads(payload_raw) if payload_raw.strip() else {}
-
-job_id = str(payload.get("job_id") or os.environ.get("INPUT_JOB_ID") or "manual")
-max_seconds = float(payload.get("max_seconds") or os.environ.get("INPUT_MAX_SECONDS") or 25)
+job_id = os.environ.get("JOB_ID", "") or "manual"
+max_seconds = float(os.environ.get("MAX_SECONDS") or 25)
 max_seconds = max(1, min(max_seconds, 120))
 
-img_b64 = payload.get("image_b64", "")
-aud_b64 = payload.get("audio_b64", "")
-if not img_b64 or not aud_b64:
-    print("ERROR: payload missing image_b64 or audio_b64")
+face_raw = f"inputs/{job_id}/face_raw"
+audio_raw = f"inputs/{job_id}/audio_raw"
+if not os.path.isfile(face_raw) or not os.path.isfile(audio_raw):
+    print("ERROR: missing", face_raw, "or", audio_raw)
     sys.exit(1)
 
 os.makedirs("input", exist_ok=True)
 os.makedirs("temp", exist_ok=True)
 os.makedirs("outputs", exist_ok=True)
 
-# Strip optional data URI header
-def decode_field(b64, out_path):
-    if "," in b64[:120] and b64.startswith("data:"):
-        b64 = b64.split(",", 1)[1]
-    with open(out_path, "wb") as f:
-        f.write(base64.b64decode(b64))
-
-decode_field(img_b64, "input/face_raw")
-decode_field(aud_b64, "input/audio_raw")
-
-# Normalize image to PNG (Wav2Lip requires jpg/png/jpeg extension)
 subprocess.run([
-    "ffmpeg", "-y", "-loglevel", "error", "-i", "input/face_raw",
+    "ffmpeg", "-y", "-loglevel", "error", "-i", face_raw,
     "-frames:v", "1", "input/face.png"
 ], check=True)
 
-# Normalize audio to mono 16kHz WAV, trimmed to max_seconds
 subprocess.run([
-    "ffmpeg", "-y", "-loglevel", "error", "-i", "input/audio_raw",
+    "ffmpeg", "-y", "-loglevel", "error", "-i", audio_raw,
     "-t", str(max_seconds), "-ar", "16000", "-ac", "1", "input/audio.wav"
 ], check=True)
 
