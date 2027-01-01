@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Combine lip-synced scene clips with camera motion, transitions, lyrics and full audio."""
+import json
 import os
 import subprocess
 import sys
@@ -16,7 +17,13 @@ p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration"
                     "-of", "default=nw=1:nk=1", "input/audio.wav"],
                    capture_output=True, text=True)
 dur = float(p.stdout.strip() or max_seconds)
-seg_dur = dur / scenes
+try:
+    layout = json.load(open("input/segments.json", encoding="utf-8"))
+    bounds = layout["bounds"]
+    seg_durs = layout["durations"]
+except Exception:
+    bounds = [dur * i / scenes for i in range(scenes + 1)]
+    seg_durs = [dur / scenes] * scenes
 
 filters = []
 motions = [
@@ -39,7 +46,8 @@ for i in range(scenes):
 
 cur = "v0"
 for i in range(1, scenes):
-    off = max(0.0, i * (seg_dur - trans))
+    # Cumulative length of the first i lip-synced clips, minus transition overlaps so far
+    off = max(0.0, bounds[i] - i * trans)
     ttype = ["fade", "slideleft", "wipeleft", "fade"][(i - 1) % 4]
     filters.append(f"[{cur}][v{i}]xfade=transition={ttype}:duration={trans}:offset={off:.3f}[x{i}]")
     cur = f"x{i}"
